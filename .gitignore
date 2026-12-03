@@ -1,0 +1,21 @@
+# Vercel local project link (keeps project.json private)
+.vercel
+
+# Environment variables (never commit API keys)
+.env
+.env.local
+.env*.local
+
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+env/
+
+# Editor & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

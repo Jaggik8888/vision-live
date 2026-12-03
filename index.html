@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hybrid AI Tracker - Manual Deep Scan</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 20px; text-align: center; background: #121212; color: #fff; margin: 0; }
+    .container { max-width: 500px; margin: 0 auto; position: relative; }
+    
+    .video-wrapper { position: relative; width: 100%; border-radius: 12px; overflow: hidden; background: #000; }
+    video { width: 100%; display: block; }
+    canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+    
+    .controls { display: flex; gap: 10px; margin-top: 20px; }
+    button { flex: 1; padding: 15px; font-size: 16px; font-weight: bold; border-radius: 8px; border: none; color: #fff; cursor: pointer; transition: 0.2s; }
+    button:disabled { background: #555; cursor: not-allowed; }
+    #flip-btn { background: #444; }
+    #toggle-btn { background: #0a84ff; }
+    #toggle-btn.tracking { background: #ff3b30; }
+    #scan-btn { background: #34c759; display: none; }
+    
+    #output { margin-top: 20px; text-align: left; background: #1e1e1e; padding: 20px; border-radius: 8px; line-height: 1.6; display: none; white-space: pre-wrap; }
+  </style>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.11.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js"></script>
+</head>
+<body>
+  <div class="container">
+    <h2>Hybrid AI Tracker</h2>
+    
+    <div class="video-wrapper">
+      <video id="camera" autoplay playsinline></video>
+      <canvas id="overlay"></canvas>
+    </div>
+    
+    <div class="controls">
+      <button id="flip-btn">🔄 Flip Cam</button>
+      <button id="toggle-btn" disabled>Loading AI...</button>
+      <button id="scan-btn">✨ Deep Scan</button>
+    </div>
+    <div id="output">Point your camera, start tracking, and tap Deep Scan for details.</div>
+  </div>
+
+  <script>
+    const video = document.getElementById('camera');
+    const canvas = document.getElementById('overlay');
+    const ctx = canvas.getContext('2d');
+    const toggleBtn = document.getElementById('toggle-btn');
+    const scanBtn = document.getElementById('scan-btn');
+    const flipBtn = document.getElementById('flip-btn');
+    const output = document.getElementById('output');
+
+    let useFrontCamera = false;
+    let currentStream = null;
+    let isTracking = false;
+    let localModel = null;
+
+    cocoSsd.load().then(model => {
+      localModel = model;
+      toggleBtn.innerText = "Start Tracking";
+      toggleBtn.disabled = false;
+    });
+
+    async function startCamera() {
+      if (currentStream) currentStream.getTracks().forEach(t => t.stop());
+      const constraints = { video: { facingMode: useFrontCamera ? "user" : "environment" } };
+      try {
+        currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+        video.srcObject = currentStream;
+      } catch (err) {
+        output.style.display = "block";
+        output.innerHTML = "Camera error: " + err.message;
+      }
+    }
+
+    video.onloadedmetadata = () => {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+    };
+
+    flipBtn.onclick = () => {
+      useFrontCamera = !useFrontCamera;
+      startCamera();
+    };
+
+    // Instant Local Box Tracking Loop
+    function detectInstantly() {
+      if (!isTracking) return;
+      localModel.detect(video).then(predictions => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        predictions.forEach(prediction => {
+          const [x, y, width, height] = prediction.bbox;
+          ctx.strokeStyle = '#0aff0a';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(x, y, width, height);
+          ctx.fillStyle = '#0aff0a';
+          ctx.font = 'bold 18px Arial';
+          ctx.fillText(prediction.class, x + 5, y + 20);
+        });
+        requestAnimationFrame(detectInstantly);
+      });
+    }
+
+    // Manual On-Demand Deep Scan Trigger for Rich Descriptions
+    scanBtn.onclick = async () => {
+      scanBtn.disabled = true;
+      scanBtn.innerText = "Analyzing...";
+      output.style.display = "block";
+      output.innerText = "Performing deep scan...";
+
+      const captureCanvas = document.createElement('canvas');
+      const scale = 512 / video.videoWidth; 
+      captureCanvas.width = 512;
+      captureCanvas.height = video.videoHeight * scale;
+      captureCanvas.getContext('2d').drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+
+      captureCanvas.toBlob(async (blob) => {
+        const formData = new FormData();
+        formData.append('file', blob, 'frame.jpg');
+
+        try {
+          const res = await fetch('/api/identify', { method: 'POST', body: formData });
+          const data = await res.json();
+          output.innerHTML = `<b>${data.name}</b>\n\n${data.description}`;
+        } catch (e) {
+          output.innerText = "Network Error: " + e.message;
+        } finally {
+          scanBtn.disabled = false;
+          scanBtn.innerText = "✨ Deep Scan";
+        }
+      }, 'image/jpeg', 0.6);
+    };
+
+    toggleBtn.onclick = () => {
+      isTracking = !isTracking;
+      if (isTracking) {
+        toggleBtn.innerText = "Stop Tracking";
+        toggleBtn.classList.add("tracking");
+        scanBtn.style.display = "block";
+        output.style.display = "block";
+        output.innerText = "Local tracking active. Tap 'Deep Scan' whenever you want a detailed report.";
+        detectInstantly();
+      } else {
+        toggleBtn.innerText = "Start Tracking";
+        toggleBtn.classList.remove("tracking");
+        scanBtn.style.display = "none";
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        output.innerText = "Tracking paused.";
+      }
+    };
+
+    startCamera();
+  </script>
+</body>
+</html>
